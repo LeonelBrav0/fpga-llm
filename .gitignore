@@ -1,0 +1,12 @@
+# tool / build output
+build
+tmp
+.Xil
+*.jou
+*.log
+
+# local tool paths (see .env.example)
+.env
+
+# generated Vivado project -- recreate with `make project`
+fpga/Xilinx/Zynq7020/Vivado
