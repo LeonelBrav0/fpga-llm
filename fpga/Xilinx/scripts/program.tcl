@@ -2,8 +2,10 @@
 # program.tcl -- load the exported bitstream into the PL over JTAG.
 #
 # Run through the top-level Makefile: `make program` (or `make docker-program`).
-# This is a PL-only design: no PS7/FSBL is involved, so the bitstream is
-# loaded straight into the Zynq PL through the board's JTAG cable.
+# Only the PL is configured: the bitstream is loaded straight into the Zynq
+# PL through the board's JTAG cable and the PS is left as the BootROM left it.
+# To also initialise the PS (ps7_init, DDR) and run software, use
+# `make sw-run` (software/scripts/run_jtag.tcl).
 #
 set PROJECT_NAME $env(PROJECT_NAME)
 set EXPORT_DIR   $env(EXPORT_DIR)

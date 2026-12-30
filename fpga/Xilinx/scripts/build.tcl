@@ -80,6 +80,11 @@ if {$bit_file eq ""} {
 }
 file copy -force $bit_file [file join ${EXPORT_DIR} ${PROJECT_NAME}.bit]
 
+# Hardware handoff for the software flow (software/): PS7 configuration
+# (ps7_init), address map and bitstream in one .xsa.
+write_hw_platform -fixed -include_bit -force \
+    -file [file join ${EXPORT_DIR} ${PROJECT_NAME}.xsa]
+
 source ${POST_COMPILE_TCL_PATH}
 
 if {$wns ne "" && $wns < 0} {

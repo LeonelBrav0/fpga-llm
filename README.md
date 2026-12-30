@@ -1,10 +1,13 @@
 # fpga-llm — Puzhi PZ7020-StarLite blank project
 
-Minimal PL-only FPGA project for the **Puzhi PZ7020-StarLite** (Zynq-7000
+FPGA project for the **Puzhi PZ7020-StarLite** (Zynq-7000
 `xc7z020clg400-2`), structured after `idp4-firmware`: a Makefile that exports
 its variables to Vivado Tcl scripts, `.f` filelists parsed by
 `fpga/common/scripts/filelist.tcl`, and a device directory holding constraints
-plus the `board_dependent_top` root module. The top level is a LED blinky.
+plus the `board_dependent_top` root module. The top level instantiates the
+Zynq processing system (PS7 IP in module `zynq_ps`, with the on-board 512 MB DDR3) and
+a PL LED blinky. `software/` builds the bare-metal PS software (FSBL, a DDR
+test, BOOT.bin).
 
 ## Quick start
 
@@ -17,21 +20,28 @@ make docker-project     # create fpga/Xilinx/Zynq7020/Vivado/pz7020_starlite.xpr
 make docker-build       # synth + impl + bitstream -> build/zynq7020/export/pz7020_starlite.bit
 make docker-synth       # synthesis only
 make docker-program     # load the .bit over JTAG (PL only, no FSBL needed)
+make docker-sw          # PS software from the .xsa: FSBL, apps, BOOT.bin
+make docker-sw-run      # JTAG: bitstream + ps7_init + ddr_test on CPU0
 make docker-shell       # shell in the container; plain `make build` etc. work there
 make help
 ```
 
 Reports go to `build/zynq7020/reports/` and logs to `build/zynq7020/log/`.
+`make build` also writes the hardware handoff `build/zynq7020/export/pz7020_starlite.xsa`
+used by `make sw`; software output goes to `build/zynq7020/sw/export/`
+(see `software/README.md`).
 `make build` exits non-zero if setup or hold timing is not met.
 
 ## Layout
 
 ```
 Makefile                                  DEVICE=zynq7020 only; docker-<target> wrappers
-src/blinky.sv                             vendor-independent blink generator
+hdl/blinky.sv                             vendor-independent blink generator
+software/                                 Zynq PS software (Vitis), see software/README.md
 fpga/common/common.f                      device-independent sources
 fpga/common/scripts/                      filelist.tcl, find-revision.sh (from idp4-firmware)
 fpga/Xilinx/scripts/                      create_project / update_sources / build / program .tcl
+fpga/Xilinx/scripts/create_ps7_ip.tcl     PS7 (block design `zynq_ps`) for this board (DDR, MIO)
 fpga/Xilinx/Zynq7020/zynq7020.f           device filelist (-f common.f + board top)
 fpga/Xilinx/Zynq7020/constraints/         pinout.xdc, timing.xdc, generic.xdc
 fpga/Xilinx/Zynq7020/ip/top/board_dependent_top.sv
@@ -57,6 +67,11 @@ which compiles Puzhi's pin spreadsheet and user manual. Vivado's package data
 agrees with the bank and pin function listed there for every pin used. Still,
 **check them against Puzhi's schematic before connecting hardware to the headers.**
 
+`doc/04.硬件相关--Hardware.zip` has since been added and contains the board
+schematic (`Puzhi PZ-StarLite Schematic.pdf`, rev 1.0). `pinout.xdc` cites its
+sheets, and the PS7 configuration (`create_ps7_ip.tcl`: PS clock, DDR3 part
+and width, MIO bank voltages and peripheral map) is taken from sheets 4–15.
+
 | Signal  | Ball | Pin function         | Notes                    |
 |---------|------|----------------------|--------------------------|
 | clk_50m | U18  | IO_L12P_T1_MRCC_34   | 50 MHz oscillator        |
@@ -75,9 +90,19 @@ are optional-fit and carry 32 GPIO each. Pin 1 = 5 V, pin 2 = 3.3 V, and pins
 
 ## Notes
 
-- PL-only design: no PS7 is instantiated, so DRC reports `ZPS7-1 (PS7 block
-  required)` as a warning. Loading over JTAG works. Booting from QSPI/SD needs
-  a PS7 block design and an FSBL.
+- The PS7 IP sits alone in a block design `zynq_ps`, created by
+  `create_ps7_ip.tcl` when `make project` runs. The block design's generated
+  Verilog module `zynq_ps` is instantiated by hand in `board_dependent_top.sv`
+  (no block-design wrapper; `board_dependent_top` stays the root). The block
+  design is needed only because Vivado writes the PS7 hardware handoff
+  (ps7_init, address map) into the `.xsa` only for a PS7 inside a block design.
+  The MIO/DDR/PS_CLK pins are top-level ports; their locations and I/O
+  standards come from the PS7 IP's own XDC, not `pinout.xdc`.
+  After changing `create_ps7_ip.tcl`, recreate the project
+  (`make clean-project docker-project`).
+- `make program` only loads the PL; the PS is left unconfigured. Use
+  `make sw-run` to bring up the PS (ps7_init) as well, or boot `BOOT.bin`
+  from SD/QSPI.
 - The docker wrapper uses `--privileged --net=host -v /dev:/dev`, the same flags
   as the image's own `make interactive`. Without them the Xilinx license manager
   aborts at `launch_runs` (`realloc(): invalid pointer` in `libXil_lmgr11`).

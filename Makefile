@@ -38,6 +38,13 @@ TOOL_LOG_DIR    := $(BUILD_PATH)/$(DEVICE)/log
 REPORT_DIR      := $(BUILD_PATH)/$(DEVICE)/reports
 EXPORT_DIR      := $(BUILD_PATH)/$(DEVICE)/export
 
+# Zynq PS software (software/): built from the hardware handoff of `make build`.
+SW_DIR          := $(MAKEFILE_PATH)/software
+SW_WORKSPACE    := $(BUILD_PATH)/$(DEVICE)/sw/workspace
+SW_EXPORT       := $(BUILD_PATH)/$(DEVICE)/sw/export
+XSA_FILE        := $(EXPORT_DIR)/$(PROJECT_NAME).xsa
+BITSTREAM       := $(EXPORT_DIR)/$(PROJECT_NAME).bit
+
 #====================TOOLCHAIN (Docker)===========================
 #
 # Vivado is not installed on the host; it lives in a Docker image. Every
@@ -46,6 +53,9 @@ EXPORT_DIR      := $(BUILD_PATH)/$(DEVICE)/export
 # below means the same thing inside and outside the container.
 #
 VIVADO        ?= /opt/Xilinx/2025.2/Vivado/bin/vivado
+VITIS         ?= /opt/Xilinx/2025.2/Vitis/bin/vitis
+XSDB          ?= /opt/Xilinx/2025.2/Vitis/bin/xsdb
+BOOTGEN       ?= /opt/Xilinx/2025.2/Vitis/bin/bootgen
 DOCKER_IMAGE  ?= xilinx-vitis-licensed:v2025.2
 LICENSE_DIR   ?= $(HOME)/.Xilinx
 
@@ -73,6 +83,9 @@ help:
 	@echo "  synth            synthesis only (+ utilization report)"
 	@echo "  build            synthesis + implementation + bitstream (+ reports)"
 	@echo "  program          load the bitstream over JTAG (hw_server must see the cable)"
+	@echo "  sw               build PS software from the .xsa: FSBL, apps, BOOT.bin"
+	@echo "  sw-run           load bitstream + ps7_init + app (SW_APP, default ddr_test) over JTAG"
+	@echo "  clean-sw         delete the generated Vitis workspace and software output"
 	@echo "  clean-project    delete the generated Vivado project"
 	@echo "  clean            delete build/, tmp/ and Vivado litter (keeps the project)"
 	@echo "  mrproper         clean + clean-project"
@@ -120,6 +133,24 @@ program: check-vivado
 
 clean-project:
 	rm -rf $(PROJECT_DIR)
+
+#====================SOFTWARE TARGETS (Vitis)=====================
+.PHONY: check-vitis sw sw-run clean-sw
+
+check-vitis:
+	@test -x "$(VITIS)" || { \
+	  echo "make: VITIS='$(VITIS)' is not executable here."; \
+	  echo "      Run 'make docker-$(firstword $(MAKECMDGOALS))' to use $(DOCKER_IMAGE),"; \
+	  echo "      or set VITIS in .env."; exit 1; }
+
+sw: check-vitis
+	mkdir -p $(TOOL_LOG_DIR) && cd $(TOOL_LOG_DIR) && $(VITIS) -s $(SW_DIR)/scripts/build_sw.py
+
+sw-run: check-vitis
+	$(XSDB) $(SW_DIR)/scripts/run_jtag.tcl
+
+clean-sw:
+	rm -rf $(BUILD_PATH)/$(DEVICE)/sw
 
 #====================DOCKER WRAPPERS==============================
 .PHONY: docker-shell

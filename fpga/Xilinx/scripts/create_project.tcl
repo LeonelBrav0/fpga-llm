@@ -50,5 +50,11 @@ if {[llength [get_ips -quiet]] != 0} {
     generate_target all [get_ips]
 }
 
+# Zynq processing system: block design `zynq_ps` holding only the PS7 IP,
+# configured for the board and instantiated by hand in board_dependent_top.sv.
+# Created after the XCI import so that the generate_target above only sees
+# stand-alone IP.
+source [file join $REPO_ROOT fpga Xilinx scripts create_ps7_ip.tcl]
+
 puts "INFO: created ${PROJECT_DIR}/${PROJECT_NAME}.xpr"
 puts "INFO: END of [info script]"
