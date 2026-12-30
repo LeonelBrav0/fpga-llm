@@ -83,8 +83,9 @@ help:
 	@echo "  synth            synthesis only (+ utilization report)"
 	@echo "  build            synthesis + implementation + bitstream (+ reports)"
 	@echo "  program          load the bitstream over JTAG (hw_server must see the cable)"
+	@echo "  sim              run the self-checking RTL testbenches in xsim"
 	@echo "  sw               build PS software from the .xsa: FSBL, apps, BOOT.bin"
-	@echo "  sw-run           load bitstream + ps7_init + app (SW_APP, default ddr_test) over JTAG"
+	@echo "  sw-run           load bitstream + ps7_init + app (SW_APP, default shell) over JTAG"
 	@echo "  clean-sw         delete the generated Vitis workspace and software output"
 	@echo "  clean-project    delete the generated Vivado project"
 	@echo "  clean            delete build/, tmp/ and Vivado litter (keeps the project)"
@@ -133,6 +134,25 @@ program: check-vivado
 
 clean-project:
 	rm -rf $(PROJECT_DIR)
+
+#====================SIMULATION (xsim)============================
+.PHONY: sim
+
+VIVADO_BIN := $(dir $(VIVADO))
+SIM_DIR    := $(BUILD_PATH)/sim
+# Testbench top -> sources (beyond the testbench itself).
+SIM_TBS    := tb_axil_crc32
+tb_axil_crc32_SRCS := $(MAKEFILE_PATH)/hdl/axil_crc32.sv
+
+sim: check-vivado
+	@set -e; mkdir -p $(SIM_DIR); cd $(SIM_DIR); \
+	for tb in $(SIM_TBS); do \
+	  case $$tb in tb_axil_crc32) srcs="$(tb_axil_crc32_SRCS)";; esac; \
+	  $(VIVADO_BIN)xvlog -sv $$srcs $(MAKEFILE_PATH)/hdl/tb/$$tb.sv > $$tb.xvlog.log; \
+	  $(VIVADO_BIN)xelab -debug off --timescale 1ns/1ps $$tb -s $$tb > $$tb.xelab.log; \
+	  $(VIVADO_BIN)xsim $$tb -R | tee $$tb.xsim.log; \
+	  grep -q "TB PASS" $$tb.xsim.log || { echo "make: $$tb failed"; exit 1; }; \
+	done
 
 #====================SOFTWARE TARGETS (Vitis)=====================
 .PHONY: check-vitis sw sw-run clean-sw

@@ -8,7 +8,7 @@ tmp
 # local tool paths (see .env.example)
 .env*
 doc
-prompts
+zprompts
 
 # generated Vivado project -- recreate with `make project`
 fpga/Xilinx/Zynq7020/Vivado

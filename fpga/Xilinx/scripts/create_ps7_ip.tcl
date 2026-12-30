@@ -3,14 +3,26 @@
 # Puzhi PZ7020-StarLite.
 #
 # Sourced by create_project.tcl with a project open. The processing_system7 IP
-# is placed alone in a block design named `zynq_ps`, whose generated Verilog
-# module `zynq_ps` is instantiated by hand in board_dependent_top.sv (there is
-# no block-design wrapper; board_dependent_top stays the root).
+# is placed in a block design named `zynq_ps`, whose generated Verilog module
+# `zynq_ps` is instantiated by hand in board_dependent_top.sv (there is no
+# block-design wrapper; board_dependent_top stays the root).
 #
-# Why a block design around a single IP: Vivado only writes the hardware
-# handoff (PS7 configuration, ps7_init, address map) into the .xsa for a PS7
-# that lives in a block design. A stand-alone `create_ip` PS7 synthesises,
-# but its .xsa is unusable by Vitis (software/).
+# Why a block design: Vivado only writes the hardware handoff (PS7
+# configuration, ps7_init, address map) into the .xsa for a PS7 that lives in
+# a block design. A stand-alone `create_ip` PS7 synthesises, but its .xsa is
+# unusable by Vitis (software/).
+#
+# The block design holds only glue; all PL logic is RTL in board_dependent_top:
+#
+#   processing_system7_0 --M_AXI_GP0 (AXI3)--> axi_protocol_converter_0
+#        |  FCLK_CLK0 (100 MHz)                     | AXI4-Lite
+#        |  FCLK_RESET0_N --> rst_fclk0             v
+#        |                        |            port M_AXI_ACC  (0x43C0_0000, 4 KB)
+#        v                        v
+#   port FCLK_CLK0           port FCLK0_ARESETN (synchronous, active low)
+#
+# M_AXI_ACC is the register port of the PL accelerators (hdl/axil_crc32.sv).
+# Keep its base address in step with software/apps/shell/src/board.h.
 #
 # Every setting below comes from the board schematic,
 # doc/04.硬件相关--Hardware.zip -> 01.原理图--Schematic/Puzhi PZ-StarLite Schematic.pdf
@@ -22,6 +34,8 @@
 #
 
 set PS7_BD_NAME zynq_ps
+set ACC_BASE    0x43C00000
+set ACC_RANGE   4K
 
 if {[llength [get_files -quiet ${PS7_BD_NAME}.bd]] != 0} {
     puts "ERROR: block design ${PS7_BD_NAME} already exists in this project."
@@ -85,7 +99,7 @@ set_property -dict [list \
     CONFIG.PCW_GPIO_MIO_GPIO_ENABLE      {1} \
     CONFIG.PCW_GPIO_MIO_GPIO_IO          {MIO} \
     \
-    CONFIG.PCW_USE_M_AXI_GP0             {0} \
+    CONFIG.PCW_USE_M_AXI_GP0             {1} \
     CONFIG.PCW_EN_CLK0_PORT              {1} \
     CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ  {100} \
     CONFIG.PCW_EN_RST0_PORT              {1} \
@@ -125,14 +139,46 @@ set_property -dict [list \
 # SD0 (sheets 5, 11): MIO 40..45. The card-detect switch of J3 only has a
 #   pull-up and does not reach the Zynq, so CD/WP are disabled.
 #
-# PL side: no AXI masters/slaves yet. FCLK_CLK0 (100 MHz) and FCLK_RESET0_N
-#   are exported for future PL logic.
+# PL side: M_AXI_GP0 (CPU -> PL registers) and FCLK_CLK0 at 100 MHz, which
+#   clocks both the GP0 port and the PL accelerators.
 
-# PL clock and reset out of the block design.
+set fclk0 [get_bd_pins ${ps7}/FCLK_CLK0]
+connect_bd_net $fclk0 [get_bd_pins ${ps7}/M_AXI_GP0_ACLK]
+
+# Reset synchronised to FCLK_CLK0.
+set rst [create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset rst_fclk0]
+connect_bd_net $fclk0 [get_bd_pins ${rst}/slowest_sync_clk]
+connect_bd_net [get_bd_pins ${ps7}/FCLK_RESET0_N] [get_bd_pins ${rst}/ext_reset_in]
+
+# AXI3 (with IDs and bursts) -> AXI4-Lite, so the RTL slaves stay simple.
+set conv [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_protocol_converter axi_protocol_converter_0]
+set_property -dict [list CONFIG.MI_PROTOCOL {AXI4LITE} CONFIG.TRANSLATION_MODE {2}] $conv
+connect_bd_intf_net [get_bd_intf_pins ${ps7}/M_AXI_GP0] [get_bd_intf_pins ${conv}/S_AXI]
+connect_bd_net $fclk0 [get_bd_pins ${conv}/aclk]
+connect_bd_net [get_bd_pins ${rst}/peripheral_aresetn] [get_bd_pins ${conv}/aresetn]
+
+# Block-design ports towards the RTL top.
 create_bd_port -dir O -type clk FCLK_CLK0
-create_bd_port -dir O -type rst FCLK_RESET0_N
-connect_bd_net [get_bd_pins ${ps7}/FCLK_CLK0]     [get_bd_ports FCLK_CLK0]
-connect_bd_net [get_bd_pins ${ps7}/FCLK_RESET0_N] [get_bd_ports FCLK_RESET0_N]
+create_bd_port -dir O -type rst FCLK0_ARESETN
+set acc [create_bd_intf_port -mode Master -vlnv xilinx.com:interface:aximm_rtl:1.0 M_AXI_ACC]
+set_property -dict [list \
+    CONFIG.PROTOCOL   {AXI4LITE} \
+    CONFIG.ADDR_WIDTH {32} \
+    CONFIG.DATA_WIDTH {32} \
+    CONFIG.FREQ_HZ    [get_property CONFIG.FREQ_HZ $fclk0] \
+] $acc
+set_property -dict [list \
+    CONFIG.ASSOCIATED_BUSIF {M_AXI_ACC} \
+    CONFIG.ASSOCIATED_RESET {FCLK0_ARESETN} \
+] [get_bd_ports FCLK_CLK0]
+set_property CONFIG.POLARITY ACTIVE_LOW [get_bd_ports FCLK0_ARESETN]
+
+connect_bd_net $fclk0 [get_bd_ports FCLK_CLK0]
+connect_bd_net [get_bd_pins ${rst}/peripheral_aresetn] [get_bd_ports FCLK0_ARESETN]
+connect_bd_intf_net [get_bd_intf_pins ${conv}/M_AXI] $acc
+
+assign_bd_address -target_address_space [get_bd_addr_spaces ${ps7}/Data] \
+    -offset ${ACC_BASE} -range ${ACC_RANGE} [get_bd_addr_segs M_AXI_ACC/Reg]
 
 validate_bd_design
 save_bd_design

@@ -6,11 +6,11 @@
 # does not start anything from QSPI/SD first.
 #
 # Environment: SW_EXPORT (fsbl.elf, ps7_init.tcl, <app>.elf from `make sw`),
-#              BITSTREAM, SW_APP (application name, default ddr_test).
+#              BITSTREAM, SW_APP (application name, default shell).
 #
 set export_dir $env(SW_EXPORT)
 set bitstream  $env(BITSTREAM)
-set app        ddr_test
+set app        shell
 if {[info exists env(SW_APP)] && $env(SW_APP) ne ""} { set app $env(SW_APP) }
 set elf        [file join $export_dir ${app}.elf]
 set ps7_init   [file join $export_dir ps7_init.tcl]

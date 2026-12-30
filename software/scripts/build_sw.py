@@ -45,7 +45,7 @@ PLATFORM = "pz7020_platform"
 DOMAIN = "standalone_a9_0"
 CPU = "ps7_cortexa9_0"
 # First entry is the one that goes into BOOT.bin.
-APPS = ["ddr_test"]
+APPS = ["shell"]
 
 if not os.path.isfile(XSA_FILE):
     sys.exit(f"build_sw.py: no hardware handoff at {XSA_FILE} -- "
@@ -56,7 +56,9 @@ if not os.path.isfile(XSA_FILE):
 if os.path.isdir(SW_WORKSPACE):
     shutil.rmtree(SW_WORKSPACE)
 os.makedirs(SW_WORKSPACE)
-os.makedirs(SW_EXPORT, exist_ok=True)
+if os.path.isdir(SW_EXPORT):
+    shutil.rmtree(SW_EXPORT)
+os.makedirs(SW_EXPORT)
 
 client = vitis.create_client()
 try:

@@ -6,8 +6,9 @@ its variables to Vivado Tcl scripts, `.f` filelists parsed by
 `fpga/common/scripts/filelist.tcl`, and a device directory holding constraints
 plus the `board_dependent_top` root module. The top level instantiates the
 Zynq processing system (PS7 IP in module `zynq_ps`, with the on-board 512 MB DDR3) and
-a PL LED blinky. `software/` builds the bare-metal PS software (FSBL, a DDR
-test, BOOT.bin).
+a PL LED blinky and a CRC-32 accelerator on the PS's AXI GP0 port.
+`software/` builds the bare-metal PS software (FSBL, an interactive UART shell
+with a DDR test and the CRC accelerator demo, BOOT.bin).
 
 ## Quick start
 
@@ -21,7 +22,8 @@ make docker-build       # synth + impl + bitstream -> build/zynq7020/export/pz70
 make docker-synth       # synthesis only
 make docker-program     # load the .bit over JTAG (PL only, no FSBL needed)
 make docker-sw          # PS software from the .xsa: FSBL, apps, BOOT.bin
-make docker-sw-run      # JTAG: bitstream + ps7_init + ddr_test on CPU0
+make docker-sw-run      # JTAG: bitstream + ps7_init + UART shell on CPU0
+make docker-sim         # self-checking RTL testbenches (xsim)
 make docker-shell       # shell in the container; plain `make build` etc. work there
 make help
 ```
@@ -37,6 +39,8 @@ used by `make sw`; software output goes to `build/zynq7020/sw/export/`
 ```
 Makefile                                  DEVICE=zynq7020 only; docker-<target> wrappers
 hdl/blinky.sv                             vendor-independent blink generator
+hdl/axil_crc32.sv                         CRC-32 accelerator, AXI4-Lite slave
+hdl/tb/                                   self-checking testbenches (make sim)
 software/                                 Zynq PS software (Vitis), see software/README.md
 fpga/common/common.f                      device-independent sources
 fpga/common/scripts/                      filelist.tcl, find-revision.sh (from idp4-firmware)
@@ -90,8 +94,10 @@ are optional-fit and carry 32 GPIO each. Pin 1 = 5 V, pin 2 = 3.3 V, and pins
 
 ## Notes
 
-- The PS7 IP sits alone in a block design `zynq_ps`, created by
-  `create_ps7_ip.tcl` when `make project` runs. The block design's generated
+- The PS7 IP sits in a block design `zynq_ps`, created by
+  `create_ps7_ip.tcl` when `make project` runs, together with only the glue
+  for M_AXI_GP0 (reset synchroniser, AXI3 to AXI4-Lite converter); all PL
+  logic stays RTL. The block design's generated
   Verilog module `zynq_ps` is instantiated by hand in `board_dependent_top.sv`
   (no block-design wrapper; `board_dependent_top` stays the root). The block
   design is needed only because Vivado writes the PS7 hardware handoff
