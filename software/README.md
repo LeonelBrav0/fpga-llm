@@ -1,5 +1,8 @@
 # software — Zynq-7000 PS software for the PZ7020-StarLite
 
+(The NEORV32 software for the Tang Nano 20K target is in `neorv32/`, see
+`neorv32/README.md`. Everything below is about the Zynq.)
+
 Bare-metal (standalone BSP) software for the ARM Cortex-A9 processing system,
 built with the Vitis 2025.2 Python API from the hardware handoff
 (`build/zynq7020/export/pz7020_starlite.xsa`) written by `make build`.

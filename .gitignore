@@ -10,5 +10,8 @@ tmp
 doc
 zprompts
 
+# downloaded toolchains (xPack RISC-V GCC) -- `make DEVICE=tangnano20k toolchain`
+tools
+
 # generated Vivado project -- recreate with `make project`
 fpga/Xilinx/Zynq7020/Vivado

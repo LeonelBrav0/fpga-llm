@@ -9,10 +9,13 @@ module blinky #(
     localparam int unsigned HALF_PERIOD = CLK_HZ / (2 * BLINK_HZ);
     localparam int unsigned CNT_W       = (HALF_PERIOD > 1) ? $clog2(HALF_PERIOD) : 1;
 
+    // Yosys' SystemVerilog front end cannot parse `assert ... else`.
+`ifndef YOSYS
     initial begin
         assert (BLINK_HZ > 0 && HALF_PERIOD > 0)
             else $fatal(1, "blinky: BLINK_HZ must be in 1..CLK_HZ/2");
     end
+`endif
 
     logic [CNT_W-1:0] count = '0;
     logic             state = 1'b0;

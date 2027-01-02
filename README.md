@@ -1,16 +1,32 @@
-# fpga-llm — Puzhi PZ7020-StarLite blank project
+# fpga-llm — PZ7020-StarLite and Tang Nano 20K
 
-FPGA project for the **Puzhi PZ7020-StarLite** (Zynq-7000
-`xc7z020clg400-2`), structured after `idp4-firmware`: a Makefile that exports
-its variables to Vivado Tcl scripts, `.f` filelists parsed by
-`fpga/common/scripts/filelist.tcl`, and a device directory holding constraints
-plus the `board_dependent_top` root module. The top level instantiates the
-Zynq processing system (PS7 IP in module `zynq_ps`, with the on-board 512 MB DDR3) and
-a PL LED blinky and a CRC-32 accelerator on the PS's AXI GP0 port.
-`software/` builds the bare-metal PS software (FSBL, an interactive UART shell
-with a DDR test and the CRC accelerator demo, BOOT.bin).
+FPGA project for two boards, structured after `idp4-firmware`: a Makefile that
+exports its variables to the tool scripts, `.f` filelists parsed by
+`fpga/common/scripts/filelist.tcl`, and a device directory per board holding
+constraints plus the `board_dependent_top` root module. Shared RTL lives in
+`hdl/`.
 
-## Quick start
+| `DEVICE`              | Board                                   | Flow                                   |
+|-----------------------|-----------------------------------------|----------------------------------------|
+| `zynq7020` (default)  | Puzhi PZ7020-StarLite, `xc7z020clg400-2` | Vivado + Vitis (Docker)                |
+| `tangnano20k`         | Sipeed Tang Nano 20K, `GW2AR-LV18QN88C8/I7` | GHDL/yosys, nextpnr-himbaechel, gowin_pack, openFPGALoader (OSS CAD Suite, Docker) |
+
+Pick the board with `make DEVICE=... <target>` or a `DEVICE=` line in `.env`
+(the command line wins). `make help` lists the targets of the selected board.
+
+- **PZ7020-StarLite**: the top level instantiates the Zynq processing system
+  (PS7 IP in module `zynq_ps`, with the on-board 512 MB DDR3), a PL LED blinky
+  and a CRC-32 accelerator on the PS's AXI GP0 port. `software/` builds the
+  bare-metal PS software (FSBL, an interactive UART shell with a DDR test and
+  the CRC accelerator demo, BOOT.bin).
+- **Tang Nano 20K**: a [NEORV32](https://github.com/stnolting/neorv32) RISC-V
+  SoC (git submodule `third_party/neorv32`) with the same CRC-32 accelerator
+  RTL on its external bus, and the same UART shell ported to NEORV32
+  (`software/neorv32/`), baked into the bitstream. The console is the BL616
+  USB-UART, i.e. the same USB-C cable that programs the board. See
+  [Tang Nano 20K](#tang-nano-20k) below.
+
+## Quick start (PZ7020-StarLite, `DEVICE=zynq7020`)
 
 Vivado runs in the `xilinx-vitis-licensed:v2025.2` Docker image. Every Vivado
 target has a `docker-` twin that runs it there, with this repo mounted at the
@@ -28,6 +44,8 @@ make docker-shell       # shell in the container; plain `make build` etc. work t
 make help
 ```
 
+(With `DEVICE=tangnano20k` in `.env`, add `DEVICE=zynq7020` to these commands.)
+
 Reports go to `build/zynq7020/reports/` and logs to `build/zynq7020/log/`.
 `make build` also writes the hardware handoff `build/zynq7020/export/pz7020_starlite.xsa`
 used by `make sw`; software output goes to `build/zynq7020/sw/export/`
@@ -37,29 +55,46 @@ used by `make sw`; software output goes to `build/zynq7020/sw/export/`
 ## Layout
 
 ```
-Makefile                                  DEVICE=zynq7020 only; docker-<target> wrappers
+Makefile                                  DEVICE selection, rev, docker-<target> wrappers, clean
 hdl/blinky.sv                             vendor-independent blink generator
-hdl/axil_crc32.sv                         CRC-32 accelerator, AXI4-Lite slave
-hdl/tb/                                   self-checking testbenches (make sim)
+hdl/axil_crc32.sv                         CRC-32 accelerator, AXI4-Lite slave (both boards)
+hdl/xbus_axil_bridge.sv                   NEORV32 XBUS (Wishbone) -> AXI4-Lite master
+hdl/xbus_ram.sv                           block RAM as an XBUS slave
+hdl/tb/                                   self-checking testbenches (make sim, zynq7020)
 software/                                 Zynq PS software (Vitis), see software/README.md
+software/neorv32/                         NEORV32 software (Tang Nano 20K), see software/neorv32/README.md
+third_party/neorv32/                      NEORV32 processor + software framework (git submodule, v1.14.0)
+tools/                                    downloaded RISC-V GCC (git-ignored, `make toolchain`)
 fpga/common/common.f                      device-independent sources
 fpga/common/scripts/                      filelist.tcl, find-revision.sh (from idp4-firmware)
+
+fpga/Xilinx/xilinx.mk                     DEVICE=zynq7020 targets (Vivado, xsim, Vitis)
 fpga/Xilinx/scripts/                      create_project / update_sources / build / program .tcl
 fpga/Xilinx/scripts/create_ps7_ip.tcl     PS7 (block design `zynq_ps`) for this board (DDR, MIO)
 fpga/Xilinx/Zynq7020/zynq7020.f           device filelist (-f common.f + board top)
 fpga/Xilinx/Zynq7020/constraints/         pinout.xdc, timing.xdc, generic.xdc
 fpga/Xilinx/Zynq7020/ip/top/board_dependent_top.sv
 fpga/Xilinx/Zynq7020/Vivado/              generated project (git-ignored)
+
+fpga/Gowin/gowin.mk                       DEVICE=tangnano20k targets (toolchain, sw, synth, build, program, sim)
+fpga/Gowin/scripts/                       synth.tcl (yosys + GHDL), neorv32_to_verilog.tcl, neorv32_files.tcl
+fpga/Gowin/TangNano20K/tangnano20k.f      device filelist (-f common.f + wrapper + XBUS slaves + board top)
+fpga/Gowin/TangNano20K/constraints/       tangnano20k.cst
+fpga/Gowin/TangNano20K/ip/neorv32/        neorv32_tangnano20k.vhd (SoC configuration)
+fpga/Gowin/TangNano20K/ip/top/board_dependent_top.sv
+fpga/Gowin/TangNano20K/sim/               system testbench, Gowin BSRAM/DSP sim models
 ```
 
-## Behaviour of the bring-up design
+## PZ7020-StarLite
+
+### Behaviour of the bring-up design
 
 | LED  | normal                        | KEY1 held     | KEY2 held |
 |------|-------------------------------|---------------|-----------|
 | LED1 | 1 Hz heartbeat                | 1 Hz          | on        |
 | LED2 | 1 Hz, antiphase to LED1       | 4 Hz          | on        |
 
-## Board pins and where they came from
+### Board pins and where they came from
 
 `doc/01.芯片手册--datasheet.zip` contains only component datasheets (7-series
 user guides UG470/472/473/475/476/586 and the 7-series selection guide, DDR3
@@ -92,7 +127,7 @@ The 2x20 headers JM1 (bank 35) and JM2 (pins 5-20 bank 35, 21-40 bank 34)
 are optional-fit and carry 32 GPIO each. Pin 1 = 5 V, pin 2 = 3.3 V, and pins
 3, 4 and 33-36 = GND. See the reference repo for the full ball map.
 
-## Notes
+### Notes
 
 - The PS7 IP sits in a block design `zynq_ps`, created by
   `create_ps7_ip.tcl` when `make project` runs, together with only the glue
@@ -115,3 +150,105 @@ are optional-fit and carry 32 GPIO each. Pin 1 = 5 V, pin 2 = 3.3 V, and pins
 - `tmp/revision.sv` (package `revision`, git hash + build time) is generated by
   `make rev` on each build. Nothing uses it yet. It reports `unknown` until
   the repo has a commit.
+
+## Tang Nano 20K
+
+Open-source flow, everything inside the OSS CAD Suite image
+(`oss-cad-suite-ubuntu-24.04.2:2026-12-31`, override with `OSS_DOCKER_IMAGE`).
+The image has no RISC-V compiler, so the first step downloads the xPack GNU
+RISC-V Embedded GCC (checksum-verified) into `tools/`.
+
+```
+git submodule update --init third_party/neorv32     # after a fresh clone
+make DEVICE=tangnano20k docker-toolchain            # once: xPack riscv-none-elf-gcc 15.2.0-1 -> tools/
+make DEVICE=tangnano20k docker-build                # sw + synth + P&R + pack -> build/tangnano20k/export/tangnano20k.fs
+make DEVICE=tangnano20k docker-program              # load into SRAM over USB-JTAG (lost at power-off)
+make DEVICE=tangnano20k docker-flash                # write the on-board SPI flash (persistent)
+make DEVICE=tangnano20k term                        # serial console on the host (UART_TTY, default /dev/ttyUSB1)
+make DEVICE=tangnano20k docker-sim                  # RTL system sim: boots the shell, types commands, checks answers
+make DEVICE=tangnano20k docker-sim-netlist          # the same on the post-synthesis netlist
+```
+
+`make build` runs `sw` first, because the application is part of the
+bitstream: the NEORV32 boots straight from IMEM, which is a ROM initialized
+with `build/tangnano20k/sw/shell/neorv32_imem_image.vhd`. Changing the
+software therefore means `make build` + `make program` again (about a
+minute). `make build` fails if nextpnr does not meet the 27 MHz timing target.
+Reports: `build/tangnano20k/reports/` (`synth_utilization.rpt`,
+`pnr_utilization.rpt`, `pnr_timing.rpt`), logs: `build/tangnano20k/log/`.
+
+### One USB-C cable
+
+The on-board BL616 is both the JTAG programmer and a USB-UART bridge, so the
+console uses the same USB-C connector as programming. The host sees two serial
+ports; the FPGA UART is the second one (`/dev/ttyUSB1` if nothing else is
+plugged in). Two known quirks, from Sipeed's documentation:
+
+- The FPGA cannot be programmed while the UART port is open: quit the
+  terminal (`Ctrl-A Ctrl-X` in picocom, `Ctrl-A k` in screen) before
+  `make program`, then reopen it. The shell's banner prints once after
+  reset, so press Enter for a fresh prompt.
+- If the baud rate comes out at 4x or the output is garbled, update the BL616
+  firmware (Sipeed wiki, "update debugger").
+
+### Design
+
+```
+ clk 27 MHz ──> NEORV32 rv32imc (Zicsr, Zicntr, DSP multiplier)
+                 ├─ IMEM 0x0000_0000  32 KB window, ROM = application image
+                 ├─ DMEM 0x8000_0000  16 KB
+                 ├─ UART0 ───────────── pins 69/70 ── BL616 ── USB-C
+                 ├─ GPIO out 0..4 ───── LED1..LED5;  GPIO in 0/1 ── buttons (pins 88/87)
+                 ├─ CLINT (timer)
+                 └─ XBUS ── decoder (board_dependent_top)
+                             ├─ 0x9000_0000  xbus_ram, 16 KB scratch (memtest, crcbench)
+                             ├─ 0xF000_0000  xbus_axil_bridge ── axil_crc32 (same RTL as the Zynq)
+                             └─ other        bus error
+ LED0 = 1 Hz hardware heartbeat (proves clock + configuration)
+```
+
+The SoC configuration is in
+`fpga/Gowin/TangNano20K/ip/neorv32/neorv32_tangnano20k.vhd` (GHDL
+elaborates it with its default generics); the memory sizes and ISA also
+appear in `software/neorv32/apps/shell/Makefile` and must match.
+
+Build results (as built during bring-up): 5209/20736 LUT4 (25 %), 2111 DFF, 24/46 BSRAM,
+1 DSP (MULT36X36); Fmax 62 MHz against the 27 MHz clock.
+
+The shell is described in `software/neorv32/README.md`.
+
+### Pins
+
+From Sipeed's TangNano-20K-example (`uart/src/top.cst`,
+`led/blink_led/src/blink_led.cst`) and apicula's `examples/tangnano20k.cst`,
+which agree:
+
+| Signal      | Pin    | Notes                                   |
+|-------------|--------|-----------------------------------------|
+| clk_27m     | 4      | 27 MHz oscillator                       |
+| uart_tx     | 69     | FPGA -> BL616                           |
+| uart_rx     | 70     | BL616 -> FPGA (pull-up)                 |
+| led_n[5:0]  | 15..20 | active low                              |
+| key[0]      | 88     | button; polarity not documented         |
+| key[1]      | 87     | button; polarity not documented         |
+
+The buttons only feed GPIO inputs (the shell's `keys` command shows them raw);
+there is no reset button, reprogramming restarts the design.
+
+### Notes
+
+- Shared RTL in `hdl/` has to get through yosys' SystemVerilog front end as
+  well as Vivado: no `return` (assign to the function name), no `i++` (use
+  `i = i + 1`), and no `assert ... else` (guarded with `` `ifndef YOSYS ``
+  in `blinky.sv`).
+- `sim` converts the NEORV32 wrapper to Verilog through the GHDL plugin and
+  runs the board top in Verilator; `tb_tangnano20k.sv` is the serial terminal.
+  `sim-netlist` runs the JSON netlist that goes to nextpnr, with yosys' Gowin
+  cell models plus `sim/gowin_prims_sim.v` (yosys ships only empty stubs for
+  the `SP` block RAM and `MULT36X36`), so it also checks the technology
+  mapping, e.g. the program image in the BSRAM `INIT_RAM` parameters. Neither
+  covers place & route or the bitstream packer.
+- Next steps if more is needed: the GW2AR-18 has 64 Mbit SDRAM in the
+  package (a controller on the XBUS would give memtest something bigger to
+  chew on), and a PLL (rPLL) could raise the clock; timing already allows
+  about 60 MHz.

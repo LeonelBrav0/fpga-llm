@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 if ! command -v git >/dev/null 2>&1; then
    echo "find-revision.sh: git not found -- firmware will report GIT_VERSION=unknown" >&2
    rev="unknown"

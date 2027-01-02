@@ -59,10 +59,10 @@ module axil_crc32 #(
                                                input logic [7:0]  data);
         logic [31:0] c;
         c = crc ^ {24'h0, data};
-        for (int i = 0; i < 8; i++) begin
+        for (int i = 0; i < 8; i = i + 1) begin
             c = c[0] ? ((c >> 1) ^ POLY) : (c >> 1);
         end
-        return c;
+        crc32_byte = c;
     endfunction
 
     function automatic logic [31:0] crc32_word(input logic [31:0] crc,
@@ -70,16 +70,16 @@ module axil_crc32 #(
                                                input logic [3:0]  strb);
         logic [31:0] c;
         c = crc;
-        for (int lane = 0; lane < 4; lane++) begin
+        for (int lane = 0; lane < 4; lane = lane + 1) begin
             if (strb[lane]) begin
                 c = crc32_byte(c, data[8*lane +: 8]);
             end
         end
-        return c;
+        crc32_word = c;
     endfunction
 
     function automatic logic [2:0] popcount4(input logic [3:0] v);
-        return 3'(v[0]) + 3'(v[1]) + 3'(v[2]) + 3'(v[3]);
+        popcount4 = 3'(v[0]) + 3'(v[1]) + 3'(v[2]) + 3'(v[3]);
     endfunction
 
     logic [31:0] crc_q;
